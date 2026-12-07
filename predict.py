@@ -13,17 +13,21 @@ eval_tf = transforms.Compose([
                          std=[0.229, 0.224, 0.225])
 ])
 
-def predict(model,image):
+def predict(model, image):
     image = Image.open(image)
     image = image.convert("RGB")
     image = eval_tf(image)
     image = image.unsqueeze(0)
     with torch.inference_mode():
         logits = model(image)
-        logits_probs = logits.softmax(dim=1)
-        logits_idx = logits_probs.argmax(dim=1).item()
-        confidence = logits_probs[0,logits_idx].item()
-        return class_names[logits_idx], confidence
+        probs = logits.softmax(dim=1)[0]
+        top_probs, top_idx = probs.topk(3)
+    top3 = [
+        {"class": class_names[i], "confidence": p}
+        for p, i in zip(top_probs.tolist(), top_idx.tolist())
+    ]
+    return top3[0]["class"], top3[0]["confidence"], top3
+
 
 if __name__ == "__main__":
     model = load_model("models/resnet18_eurosat_v2.pth")

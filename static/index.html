@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EuroSAT Land Cover Classifier</title>
+<style>
+  :root {
+    --bg1:#e9f5ee; --bg2:#dfeaf7; --card:rgba(255,255,255,.85); --ink:#14261d; --muted:#5f7268;
+    --line:#d5e3da; --accent:#1f9d63; --accent2:#157a4b; --soft:#eaf6ef; --track:#dcebe2;
+    --warn-bg:#fff6e0; --warn-ink:#8a5a00; --err-bg:#fdeeee; --err-ink:#9b2c2c;
+    --shadow:0 20px 50px rgba(20,60,40,.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg1:#0d1a14; --bg2:#101b2b; --card:rgba(24,36,30,.88); --ink:#e6f2ea; --muted:#92a89b;
+      --line:#2a3d33; --accent:#34c982; --accent2:#2aa86b; --soft:#16281f; --track:#22352b;
+      --warn-bg:#2d2512; --warn-ink:#f0c25c; --err-bg:#2c1717; --err-ink:#f19a9a;
+      --shadow:0 20px 50px rgba(0,0,0,.45);
+    }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; padding:32px 16px; color:var(--ink);
+    background:linear-gradient(135deg,var(--bg1),var(--bg2)) fixed;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:880px; margin:0 auto; }
+  header { text-align:center; margin-bottom:24px; }
+  header h1 { margin:0 0 8px; font-size:clamp(1.6rem,4vw,2.3rem); letter-spacing:-.02em; }
+  header p { margin:0 auto; max-width:560px; color:var(--muted); line-height:1.55; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:16px; }
+  .chip { padding:6px 12px; border-radius:99px; background:var(--card); border:1px solid var(--line);
+          font-size:.82rem; color:var(--muted); }
+  .chip b { color:var(--ink); }
+
+  .card { display:grid; gap:24px; grid-template-columns:1fr; padding:24px; border-radius:20px;
+          background:var(--card); backdrop-filter:blur(8px); border:1px solid var(--line); box-shadow:var(--shadow); }
+  @media (min-width:760px) { .card { grid-template-columns:1fr 1fr; } }
+
+  .drop { min-height:280px; border:2px dashed var(--line); border-radius:14px; display:flex;
+          align-items:center; justify-content:center; text-align:center; padding:14px; overflow:hidden;
+          cursor:pointer; transition:border-color .2s, background .2s; color:var(--muted); }
+  .drop:hover, .drop.over, .drop:focus-visible { border-color:var(--accent); background:var(--soft); outline:none; }
+  .drop img { width:100%; max-height:300px; object-fit:contain; border-radius:10px; }
+  .hint { display:grid; gap:6px; }
+  .hint .icon { font-size:2.4rem; }
+  .hint strong { color:var(--ink); }
+  .hint span { font-size:.88rem; }
+
+  .actions { display:flex; gap:10px; margin-top:14px; }
+  button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:13px 18px; cursor:pointer; }
+  #btn { flex:1; color:#fff; background:linear-gradient(135deg,var(--accent),var(--accent2));
+         display:flex; align-items:center; justify-content:center; gap:8px; transition:opacity .2s; }
+  #btn:disabled { opacity:.45; cursor:not-allowed; }
+  #btn.loading::after { content:""; width:16px; height:16px; border:2px solid #fff; border-top-color:transparent;
+                        border-radius:50%; animation:spin .7s linear infinite; }
+  .ghost { background:transparent; color:var(--muted); border:1px solid var(--line); }
+  .ghost:hover { color:var(--ink); border-color:var(--muted); }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .empty { height:100%; min-height:200px; display:grid; place-content:center; text-align:center;
+           color:var(--muted); gap:8px; padding:20px; }
+  .empty .icon { font-size:2.2rem; }
+  .top { display:flex; gap:14px; align-items:center; }
+  .emoji { font-size:2.6rem; line-height:1; }
+  .top h2 { margin:0; font-size:1.5rem; }
+  .top p { margin:4px 0 0; color:var(--muted); font-size:.9rem; line-height:1.45; }
+  .big { margin:18px 0 6px; display:flex; align-items:baseline; gap:8px; }
+  .big #pct { font-size:2.4rem; font-weight:800; color:var(--accent); letter-spacing:-.02em; }
+  .big small { color:var(--muted); }
+  h3 { margin:18px 0 10px; font-size:.78rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  .row { display:grid; grid-template-columns:130px 1fr 52px; gap:10px; align-items:center; margin-bottom:8px; font-size:.9rem; }
+  .row .val { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .track { height:9px; background:var(--track); border-radius:99px; overflow:hidden; }
+  .fill { height:100%; width:0; background:var(--accent); border-radius:99px; transition:width .6s ease; }
+  .row:not(:first-child) .fill { opacity:.55; }
+  .notice { margin:14px 0 0; padding:10px 12px; border-radius:10px; font-size:.86rem; line-height:1.45; }
+  .warn { background:var(--warn-bg); color:var(--warn-ink); }
+  .err { background:var(--err-bg); color:var(--err-ink); }
+
+  footer { margin-top:22px; text-align:center; font-size:.8rem; color:var(--muted); line-height:1.6; }
+  footer a { color:var(--accent); text-decoration:none; }
+  footer a:hover { text-decoration:underline; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🛰️ EuroSAT Land Cover Classifier</h1>
+    <p>Upload a satellite image and a fine-tuned deep learning model will tell you what kind of land it shows.</p>
+    <div class="chips">
+      <span class="chip"><b>96.5%</b> test accuracy</span>
+      <span class="chip"><b>10</b> land-cover classes</span>
+      <span class="chip"><b>ResNet18</b> fine-tuned</span>
+    </div>
+  </header>
+
+  <section class="card">
+    <div>
+      <div class="drop" id="drop" tabindex="0">
+        <div class="hint" id="hint">
+          <div class="icon">🖼️</div>
+          <strong>Drop a satellite image here</strong>
+          <span>click to browse, or paste with Ctrl+V</span>
+        </div>
+        <img id="preview" alt="Selected image" hidden>
+      </div>
+      <input type="file" id="file" accept="image/*" hidden>
+      <div class="actions">
+        <button id="btn" disabled>Classify</button>
+        <button id="clear" class="ghost" hidden>Clear</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="empty" id="empty">
+        <div class="icon">🌍</div>
+        <strong>No result yet</strong>
+        <span>Choose an image and press Classify.</span>
+      </div>
+
+      <div id="result" hidden>
+        <div class="top">
+          <div class="emoji" id="emoji"></div>
+          <div>
+            <h2 id="label"></h2>
+            <p id="desc"></p>
+          </div>
+        </div>
+        <div class="big"><span id="pct"></span><small>confidence</small></div>
+        <p class="notice warn" id="warn" hidden></p>
+        <h3>Top 3 predictions</h3>
+        <div id="top3"></div>
+      </div>
+
+      <p class="notice err" id="error" hidden></p>
+    </div>
+  </section>
+
+  <footer>
+    Trained only on 64×64 Sentinel-2 satellite patches, so ordinary photos may give unreliable results.<br>
+    <a href="https://github.com/haticeikrakalkan/eurosat-transfer-learning" target="_blank" rel="noopener">Training notebooks</a>
+    ·
+    <a href="https://github.com/haticeikrakalkan/eurosat-api" target="_blank" rel="noopener">API source code</a>
+  </footer>
+</div>
+
+<script>
+  const info = {
+    AnnualCrop: { name: "Annual Crop", emoji: "🌾", desc: "Fields planted with crops that are replanted every year, such as wheat or corn." },
+    Forest: { name: "Forest", emoji: "🌲", desc: "Dense tree cover with a closed canopy." },
+    HerbaceousVegetation: { name: "Herbaceous Vegetation", emoji: "🌿", desc: "Grassy and low plant cover without trees or crops." },
+    Highway: { name: "Highway", emoji: "🛣️", desc: "Major roads and motorways cutting through the landscape." },
+    Industrial: { name: "Industrial", emoji: "🏭", desc: "Factories, warehouses and large commercial buildings." },
+    Pasture: { name: "Pasture", emoji: "🐄", desc: "Grassland used for grazing livestock." },
+    PermanentCrop: { name: "Permanent Crop", emoji: "🍇", desc: "Orchards, vineyards and other crops that stay for many years." },
+    Residential: { name: "Residential", emoji: "🏘️", desc: "Neighborhoods with houses and small buildings." },
+    River: { name: "River", emoji: "🏞️", desc: "A flowing body of water winding through the land." },
+    SeaLake: { name: "Sea & Lake", emoji: "🌊", desc: "Large open water such as seas and lakes." }
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const drop = $("drop"), fileInput = $("file"), preview = $("preview"), hint = $("hint");
+  const btn = $("btn"), clearBtn = $("clear"), empty = $("empty"), result = $("result");
+  const errorBox = $("error"), warn = $("warn"), top3Box = $("top3");
+  let selected = null;
+
+  function setFile(file) {
+    if (!file || !file.type.startsWith("image/")) return;
+    if (preview.src) URL.revokeObjectURL(preview.src);
+    selected = file;
+    preview.src = URL.createObjectURL(file);
+    preview.hidden = false;
+    hint.hidden = true;
+    btn.disabled = false;
+    clearBtn.hidden = false;
+    showEmpty();
+  }
+
+  function clearAll() {
+    selected = null;
+    fileInput.value = "";
+    preview.hidden = true;
+    preview.removeAttribute("src");
+    hint.hidden = false;
+    btn.disabled = true;
+    clearBtn.hidden = true;
+    showEmpty();
+  }
+
+  function showEmpty() {
+    empty.hidden = false;
+    result.hidden = true;
+    errorBox.hidden = true;
+  }
+
+  function showResult(data) {
+    const main = info[data.class] || { name: data.class, emoji: "📍", desc: "" };
+    $("emoji").textContent = main.emoji;
+    $("label").textContent = main.name;
+    $("desc").textContent = main.desc;
+    $("pct").textContent = (data.confidence * 100).toFixed(1) + "%";
+
+    if (data.confidence < 0.6) {
+      warn.textContent = "The model is not very sure about this one. The image may not look like a typical EuroSAT patch.";
+      warn.hidden = false;
+    } else {
+      warn.hidden = true;
+    }
+
+    top3Box.innerHTML = "";
+    data.top3.forEach((item) => {
+      const meta = info[item.class] || { name: item.class };
+      const percent = (item.confidence * 100).toFixed(1);
+
+      const row = document.createElement("div");
+      row.className = "row";
+      const name = document.createElement("span");
+      name.textContent = meta.name;
+      const track = document.createElement("div");
+      track.className = "track";
+      const fill = document.createElement("div");
+      fill.className = "fill";
+      track.appendChild(fill);
+      const val = document.createElement("span");
+      val.className = "val";
+      val.textContent = percent + "%";
+
+      row.append(name, track, val);
+      top3Box.appendChild(row);
+      requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = percent + "%"; }));
+    });
+
+    empty.hidden = true;
+    errorBox.hidden = true;
+    result.hidden = false;
+  }
+
+  function showError(message) {
+    errorBox.textContent = message;
+    errorBox.hidden = false;
+    empty.hidden = true;
+    result.hidden = true;
+  }
+
+  async function classify() {
+    if (!selected) return;
+    btn.disabled = true;
+    btn.classList.add("loading");
+    btn.textContent = "Classifying";
+    const form = new FormData();
+    form.append("file", selected);
+    try {
+      const res = await fetch("/predict", { method: "POST", body: form });
+      if (!res.ok) {
+        let msg = "Server error (" + res.status + ")";
+        try { const j = await res.json(); if (j.detail) msg = j.detail; } catch (_) {}
+        throw new Error(msg);
+      }
+      showResult(await res.json());
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove("loading");
+      btn.textContent = "Classify";
+    }
+  }
+
+  drop.addEventListener("click", () => fileInput.click());
+  drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") fileInput.click(); });
+  fileInput.addEventListener("change", (e) => setFile(e.target.files[0]));
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    setFile(e.dataTransfer.files[0]);
+  });
+  document.addEventListener("paste", (e) => {
+    const item = [...e.clipboardData.items].find((i) => i.type.startsWith("image/"));
+    if (item) setFile(item.getAsFile());
+  });
+  btn.addEventListener("click", classify);
+  clearBtn.addEventListener("click", clearAll);
+</script>
+</body>
+</html>
