@@ -5,9 +5,11 @@ from pathlib import Path
 from fastapi.responses import FileResponse
 from fastapi import HTTPException
 from PIL import UnidentifiedImageError
+import os
 
 app = FastAPI()
-model = load_model("models/resnet18_eurosat_v2.pth")
+model_path = os.environ.get("MODEL_PATH", "models/resnet18_eurosat_v2.pth")
+model = load_model(model_path)
 BASE_DIR = Path(__file__).parent
 
 @app.get("/health")
